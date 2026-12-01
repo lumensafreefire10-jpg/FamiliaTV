@@ -54,7 +54,7 @@ Para una versión destinada a clientes, compila una copia **física** del códig
 flutter build apk --release --dart-define-from-file=config.local.json --obfuscate --split-debug-info=private-symbols/android --extra-gen-snapshot-options=--strip
 ```
 
-El archivo queda en `build/app/outputs/flutter-apk/app-release.apk`. Guarda los archivos de `private-symbols` fuera del repositorio para poder investigar fallos; no los compartas con clientes. La plantilla Flutter actual usa la clave de depuración para firmar el modo release. Antes de distribuir actualizaciones de forma estable, configura una clave de firma propia y guarda una copia segura: las futuras versiones deben usar la misma clave. Cambiar la clave después impide actualizar instalaciones existentes sin reinstalar.
+El archivo queda en `build/app/outputs/flutter-apk/app-release.apk`. Guarda los archivos de `private-symbols` fuera del repositorio para poder investigar fallos; no los compartas con clientes. Los APK 1.1.4 y 1.1.5 se firmaron con la misma clave de depuración local. Guarda una copia segura de `$env:USERPROFILE\.android\debug.keystore`: las siguientes versiones deben usar esa misma clave para instalarse como actualización. Si se pierde o se cambia, los clientes tendrán que desinstalar la app antes de instalar un APK nuevo.
 
 ## Generar Windows
 
