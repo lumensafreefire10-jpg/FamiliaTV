@@ -1,0 +1,14 @@
+{
+  "android": {
+    "version": "1.1.5",
+    "build": 7,
+    "url": "https://github.com/lumensafreefire10-jpg/FamiliaTV/releases/download/v1.1.5/FamiliaTV-Android-1.1.5.apk",
+    "mensaje": "Nueva versión de Familia TV disponible"
+  },
+  "windows": {
+    "version": "1.1.5",
+    "build": 7,
+    "url": "https://github.com/lumensafreefire10-jpg/FamiliaTV/releases/download/v1.1.5/FamiliaTV-Windows-1.1.5.zip",
+    "mensaje": "Nueva versión de Familia TV disponible"
+  }
+}
