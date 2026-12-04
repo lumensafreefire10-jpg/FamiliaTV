@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../app_state.dart';
@@ -33,6 +34,7 @@ class BibliotecaScreen extends StatefulWidget {
 
 class _BibliotecaScreenState extends State<BibliotecaScreen> {
   final busqueda = TextEditingController();
+  final categoriasScroll = ScrollController();
   bool mostrarSeries = false;
   bool cuadricula = true;
   bool mostrarCategorias = false;
@@ -53,6 +55,7 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
   @override
   void dispose() {
     busqueda.dispose();
+    categoriasScroll.dispose();
     super.dispose();
   }
 
@@ -74,7 +77,9 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
         ? app.series
         : app.peliculas;
     final query = busqueda.text.trim().toLowerCase();
-    final items = contenido.items
+    final categorias = app.categoriasVisibles(contenido);
+    final items = app
+        .itemsVisibles(contenido)
         .where((e) => e.nombre.toLowerCase().contains(query))
         .toList();
     if (!widget.soloCanales) _ordenarItems(items);
@@ -107,6 +112,11 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
                       ],
                     ),
                   ),
+                  if (app.listas.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                      child: _selectorLista(app, ancho),
+                    ),
                   if (!widget.soloCanales)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -199,7 +209,7 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
                         ],
                       ),
                     ),
-                  if (contenido.categorias.isNotEmpty) ...[
+                  if (categorias.isNotEmpty) ...[
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                       child: Align(
@@ -236,25 +246,7 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
                       duration: const Duration(milliseconds: 180),
                       alignment: Alignment.topCenter,
                       child: mostrarCategorias
-                          ? SizedBox(
-                              height: 52,
-                              child: ListView(
-                                scrollDirection: Axis.horizontal,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                children: [
-                                  _chip(app, contenido, null, 'Todos'),
-                                  for (final categoria in contenido.categorias)
-                                    _chip(
-                                      app,
-                                      contenido,
-                                      categoria.id,
-                                      categoria.nombre,
-                                    ),
-                                ],
-                              ),
-                            )
+                          ? _barraCategorias(app, contenido, categorias, ancho)
                           : const SizedBox(width: double.infinity),
                     ),
                   ],
@@ -282,6 +274,72 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
               : _lista(app, items),
         );
       },
+    );
+  }
+
+  Widget _barraCategorias(
+    AppState app,
+    Contenido contenido,
+    List<Categoria> categorias,
+    double ancho,
+  ) {
+    final escritorio = ancho >= 600;
+    final lista = ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+        dragDevices: {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.stylus,
+        },
+      ),
+      child: Scrollbar(
+        controller: categoriasScroll,
+        thumbVisibility: escritorio,
+        interactive: true,
+        child: ListView(
+          controller: categoriasScroll,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          children: [
+            _chip(app, contenido, null, 'Todos'),
+            for (final categoria in categorias)
+              _chip(app, contenido, categoria.id, categoria.nombre),
+          ],
+        ),
+      ),
+    );
+    if (!escritorio) return SizedBox(height: 52, child: lista);
+    return SizedBox(
+      height: 62,
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Ver categorías anteriores',
+            onPressed: () => _moverCategorias(-1),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          Expanded(child: lista),
+          IconButton(
+            tooltip: 'Ver más categorías',
+            onPressed: () => _moverCategorias(1),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _moverCategorias(int sentido) {
+    if (!categoriasScroll.hasClients) return;
+    final posicion = categoriasScroll.position;
+    final destino =
+        (posicion.pixels + sentido * posicion.viewportDimension * .7)
+            .clamp(posicion.minScrollExtent, posicion.maxScrollExtent)
+            .toDouble();
+    categoriasScroll.animateTo(
+      destino,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOut,
     );
   }
 
@@ -319,6 +377,75 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
       if (categoria.id == contenido.seleccion) return categoria.nombre;
     }
     return 'Todos';
+  }
+
+  Widget _selectorLista(AppState app, double ancho) {
+    final actual = app.listaEnUso;
+    final etiqueta = actual == null
+        ? 'Elegir lista'
+        : app.etiquetaLista(actual);
+    final boton = Chip(
+      avatar: const Icon(Icons.satellite_alt, size: 18, color: Paleta.turquesa),
+      label: Text('$etiqueta ▾', overflow: TextOverflow.ellipsis),
+      backgroundColor: Paleta.tarjeta,
+    );
+    if (ancho < 600) {
+      return InkWell(onTap: () => _mostrarListas(app), child: boton);
+    }
+    return PopupMenuButton<int>(
+      tooltip: 'Elegir lista',
+      onSelected: app.elegirLista,
+      itemBuilder: (_) => [
+        for (var i = 0; i < app.listas.length; i++)
+          PopupMenuItem<int>(
+            value: app.listas[i].id,
+            child: Text(
+              '${app.etiquetaLista(app.listas[i])}${i == 0 ? ' (principal)' : ''}${app.listasSinRespuesta.contains(app.listas[i].id) ? ' (sin respuesta)' : ''}',
+              style: TextStyle(
+                color: app.listasSinRespuesta.contains(app.listas[i].id)
+                    ? Paleta.tenue
+                    : null,
+              ),
+            ),
+          ),
+      ],
+      child: boton,
+    );
+  }
+
+  void _mostrarListas(AppState app) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Paleta.tarjeta,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Elegir lista')),
+            for (var i = 0; i < app.listas.length; i++)
+              ListTile(
+                title: Text(
+                  '${app.etiquetaLista(app.listas[i])}${i == 0 ? ' (principal)' : ''}',
+                  style: TextStyle(
+                    color: app.listasSinRespuesta.contains(app.listas[i].id)
+                        ? Paleta.tenue
+                        : null,
+                  ),
+                ),
+                subtitle: app.listasSinRespuesta.contains(app.listas[i].id)
+                    ? const Text('Sin respuesta')
+                    : null,
+                selected: app.listaEnUsoId == app.listas[i].id,
+                onTap: () {
+                  final id = app.listas[i].id;
+                  Navigator.of(context).pop();
+                  app.elegirLista(id);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _chip(AppState app, Contenido contenido, String? id, String label) =>
@@ -585,7 +712,7 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
     },
   );
 
-  void _abrir(AppState app, StreamItem item) {
+  Future<void> _abrir(AppState app, StreamItem item) async {
     final api = app.xtream;
     if (api == null) return;
     if (!widget.soloCanales && mostrarSeries) {
@@ -595,6 +722,11 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
         ),
       );
     } else {
+      if (!await app.antesDeReproducir(item.nombre) ||
+          !mounted ||
+          app.xtream != api) {
+        return;
+      }
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => PlayerScreen(

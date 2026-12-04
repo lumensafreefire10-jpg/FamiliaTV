@@ -57,11 +57,22 @@ class XtreamService {
     return jsonDecode(utf8.decode(response.bodyBytes));
   }
 
-  Future<void> cargarFormato() async {
-    final response = await _get(null, null);
-    if (response is! Map) return;
-    final info = response['user_info'];
-    final formats = info is Map ? info['allowed_output_formats'] : null;
+  Future<void> verificar() async {
+    final response = await _client
+        .get(_apiUrl(null, null), headers: {'User-Agent': _userAgent})
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw StateError('La lista no respondió.');
+    }
+    final data = jsonDecode(utf8.decode(response.bodyBytes));
+    if (data is! Map || data['user_info'] is! Map) {
+      throw const FormatException('Respuesta Xtream inválida.');
+    }
+    final info = data['user_info'] as Map;
+    if (texto(info['auth']) != '1' || texto(info['status']) != 'Active') {
+      throw StateError('La lista no está activa.');
+    }
+    final formats = info['allowed_output_formats'];
     if (formats is List) {
       final values = formats.map(texto).toList();
       formatoEnVivo = values.contains('m3u8')
@@ -150,11 +161,11 @@ class XtreamService {
     '${item.id}.$formato',
   ]).toString();
 
-  String urlPelicula(StreamItem item) => _url([
+  String urlPelicula(StreamItem item, {String? formato}) => _url([
     'movie',
     credenciales.usuario,
     credenciales.password,
-    '${item.id}.${item.extension}',
+    '${item.id}.${formato ?? item.extension}',
   ]).toString();
 
   String urlEpisodio(Episodio episodio) => _url([

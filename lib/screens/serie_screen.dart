@@ -62,6 +62,8 @@ class _SerieScreenState extends State<SerieScreen> {
   void _verificarAcceso() {
     if (!mounted || cerrando) return;
     if (widget.app.pantalla == Pantalla.bloqueado ||
+        widget.app.pantalla == Pantalla.cuentaEnUso ||
+        widget.app.pantalla == Pantalla.sinListas ||
         widget.app.pantalla == Pantalla.login ||
         widget.app.xtream != widget.api) {
       cerrando = true;
@@ -190,17 +192,28 @@ class _SerieScreenState extends State<SerieScreen> {
                   return Card(
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => PlayerScreen(
-                            item: widget.serie,
-                            episodio: episodio,
-                            esPelicula: true,
-                            api: widget.api,
-                            app: widget.app,
+                      onTap: () async {
+                        if (!await widget.app.antesDeReproducir(
+                              episodio.titulo.isEmpty
+                                  ? widget.serie.nombre
+                                  : episodio.titulo,
+                            ) ||
+                            !context.mounted ||
+                            widget.app.xtream != widget.api) {
+                          return;
+                        }
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PlayerScreen(
+                              item: widget.serie,
+                              episodio: episodio,
+                              esPelicula: true,
+                              api: widget.api,
+                              app: widget.app,
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                       child: Padding(
                         padding: const EdgeInsets.all(8),
                         child: Row(

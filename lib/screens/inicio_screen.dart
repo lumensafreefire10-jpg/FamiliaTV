@@ -14,7 +14,11 @@ class InicioScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final recientes = app.historial.registros;
+    final recientes = app.historial.registros
+        .where(app.progresoVisible)
+        .toList();
+    final peliculasVisibles = app.itemsVisibles(app.peliculas);
+    final seriesVisibles = app.itemsVisibles(app.series);
     final peliculas = recientes
         .where((e) => e.tipo == TipoProgreso.pelicula)
         .toList();
@@ -72,27 +76,22 @@ class InicioScreen extends StatelessWidget {
             (progreso) => _continuar(context, app, progreso),
           ),
         ],
-        if (app.peliculas.items.isNotEmpty) ...[
+        if (peliculasVisibles.isNotEmpty) ...[
           const SizedBox(height: 30),
           _titulo('Películas para descubrir', null),
           const SizedBox(height: 12),
           _filaDescubrir(
             context,
             app,
-            app.peliculas.items.take(12).toList(),
+            peliculasVisibles.take(12).toList(),
             false,
           ),
         ],
-        if (app.series.items.isNotEmpty) ...[
+        if (seriesVisibles.isNotEmpty) ...[
           const SizedBox(height: 30),
           _titulo('Series para descubrir', null),
           const SizedBox(height: 12),
-          _filaDescubrir(
-            context,
-            app,
-            app.series.items.take(12).toList(),
-            true,
-          ),
+          _filaDescubrir(context, app, seriesVisibles.take(12).toList(), true),
         ],
       ],
     );
@@ -280,9 +279,15 @@ class InicioScreen extends StatelessWidget {
         return SizedBox(
           width: 126,
           child: InkWell(
-            onTap: () {
+            onTap: () async {
               final api = app.xtream;
               if (api == null) return;
+              if (!esSerie &&
+                  (!await app.antesDeReproducir(item.nombre) ||
+                      !context.mounted ||
+                      app.xtream != api)) {
+                return;
+              }
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => esSerie
@@ -319,9 +324,18 @@ class InicioScreen extends StatelessWidget {
     ),
   );
 
-  void _continuar(BuildContext context, AppState app, Progreso progreso) {
+  Future<void> _continuar(
+    BuildContext context,
+    AppState app,
+    Progreso progreso,
+  ) async {
     final api = app.xtream;
     if (api == null) return;
+    if (!await app.antesDeReproducir(progreso.titulo) ||
+        !context.mounted ||
+        app.xtream != api) {
+      return;
+    }
     final esEpisodio = progreso.tipo == TipoProgreso.episodio;
     final item = StreamItem(
       id: esEpisodio ? progreso.serieId ?? '' : progreso.id,

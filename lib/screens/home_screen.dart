@@ -36,6 +36,26 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    if (app.avisoLista != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || app.avisoLista == null) return;
+        final mensaje = app.avisoLista!;
+        app.consumirAvisoLista();
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(mensaje)));
+      });
+    }
+    if (app.avisoSesion != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || app.avisoSesion == null) return;
+        final mensaje = app.avisoSesion!;
+        app.consumirAvisoSesion();
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(mensaje)));
+      });
+    }
     final ancho = MediaQuery.sizeOf(context).width;
     final amplio =
         ancho >= 900 ||

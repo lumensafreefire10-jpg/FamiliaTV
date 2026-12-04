@@ -8,6 +8,8 @@ import 'config.dart';
 import 'screens/bloqueo_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/cuenta_en_uso_screen.dart';
+import 'screens/sin_listas_screen.dart';
 import 'services/plataforma.dart';
 import 'theme.dart';
 
@@ -51,6 +53,8 @@ class _FamiliaTvAppState extends State<FamiliaTvApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       context.read<AppState>().alReanudar();
+    } else {
+      context.read<AppState>().alPausar();
     }
   }
 
@@ -82,6 +86,8 @@ class _FamiliaTvAppState extends State<FamiliaTvApp>
         ),
         Pantalla.login => const LoginScreen(),
         Pantalla.bloqueado => const BloqueoScreen(),
+        Pantalla.sinListas => const SinListasScreen(),
+        Pantalla.cuentaEnUso => const CuentaEnUsoScreen(),
         Pantalla.inicio => const HomeScreen(),
         Pantalla.error => Scaffold(
           body: Center(

@@ -1,5 +1,15 @@
 String texto(dynamic value) => value == null ? '' : value.toString();
 
+bool esAdultoXtream(Object? valor) {
+  if (valor is bool) return valor;
+  if (valor is num) return valor == 1;
+  if (valor is String) {
+    final normalizado = valor.trim().toLowerCase();
+    return normalizado == '1' || normalizado == 'true';
+  }
+  return false;
+}
+
 String fechaPeru(String? iso) {
   final date = DateTime.tryParse(iso ?? '');
   if (date == null) return iso ?? '';
@@ -7,13 +17,19 @@ String fechaPeru(String? iso) {
 }
 
 class Contacto {
-  const Contacto({required this.whatsapp, required this.mensaje});
+  const Contacto({
+    required this.whatsapp,
+    required this.mensaje,
+    this.nombre = '',
+  });
   final String whatsapp;
   final String mensaje;
+  final String nombre;
 
   factory Contacto.fromJson(Map<String, dynamic>? json) => Contacto(
     whatsapp: texto(json?['whatsapp']).replaceAll(RegExp(r'\D'), ''),
     mensaje: texto(json?['mensaje'] ?? json?['mensaje_bloqueo']),
+    nombre: texto(json?['nombre']),
   );
 }
 
@@ -41,6 +57,42 @@ class XtreamCredenciales {
   int get hashCode => Object.hash(url, usuario, password);
 }
 
+class ListaXtream {
+  const ListaXtream({
+    required this.id,
+    required this.nombre,
+    required this.proveedor,
+    required this.estado,
+    required this.url,
+    required this.usuario,
+    required this.password,
+  });
+  final int id;
+  final String nombre;
+  final String? proveedor;
+  final String? estado;
+  final String url;
+  final String usuario;
+  final String password;
+
+  XtreamCredenciales get credenciales =>
+      XtreamCredenciales(url, usuario, password);
+
+  factory ListaXtream.fromJson(Map<String, dynamic> json) => ListaXtream(
+    id: int.tryParse(texto(json['id'])) ?? 0,
+    nombre: texto(json['nombre']),
+    proveedor: texto(json['proveedor']).trim().isEmpty
+        ? null
+        : texto(json['proveedor']).trim(),
+    estado: texto(json['estado']).trim().isEmpty
+        ? null
+        : texto(json['estado']).trim(),
+    url: texto(json['url']).replaceAll(RegExp(r'/+$'), ''),
+    usuario: texto(json['usuario']),
+    password: texto(json['password']),
+  );
+}
+
 class Acceso {
   const Acceso({
     required this.nombre,
@@ -48,23 +100,52 @@ class Acceso {
     required this.diasRestantes,
     required this.diasAviso,
     required this.contacto,
-    required this.xtream,
+    required this.listas,
+    required this.ocultarAdultos,
+    required this.palabrasAdultos,
   });
   final String nombre;
   final String vence;
   final int diasRestantes;
   final int diasAviso;
   final Contacto contacto;
-  final XtreamCredenciales xtream;
+  final List<ListaXtream> listas;
+  final bool ocultarAdultos;
+  final List<String>? palabrasAdultos;
 
-  factory Acceso.fromJson(Map<String, dynamic> json) => Acceso(
-    nombre: texto(json['nombre']),
-    vence: texto(json['vence']),
-    diasRestantes: int.tryParse(texto(json['dias_restantes'])) ?? 0,
-    diasAviso: int.tryParse(texto(json['dias_aviso'])) ?? 3,
-    contacto: Contacto.fromJson(json['contacto'] as Map<String, dynamic>?),
-    xtream: XtreamCredenciales.fromJson(json['xtream'] as Map<String, dynamic>),
-  );
+  XtreamCredenciales get xtream => listas.first.credenciales;
+
+  factory Acceso.fromJson(Map<String, dynamic> json) {
+    final raw = json['listas'];
+    final listas = raw is List
+        ? raw
+              .whereType<Map>()
+              .map((e) => ListaXtream.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+        : <ListaXtream>[];
+    if (raw == null && listas.isEmpty && json['xtream'] is Map) {
+      listas.add(
+        ListaXtream.fromJson(Map<String, dynamic>.from(json['xtream'] as Map)),
+      );
+    }
+    if (listas.isEmpty) {
+      throw const FormatException('No hay listas disponibles.');
+    }
+    return Acceso(
+      nombre: texto(json['nombre']),
+      vence: texto(json['vence']),
+      diasRestantes: int.tryParse(texto(json['dias_restantes'])) ?? 0,
+      diasAviso: int.tryParse(texto(json['dias_aviso'])) ?? 3,
+      contacto: Contacto.fromJson(json['contacto'] as Map<String, dynamic>?),
+      listas: listas,
+      ocultarAdultos: json['ocultar_adultos'] is bool
+          ? json['ocultar_adultos'] as bool
+          : true,
+      palabrasAdultos: json['palabras_adultos'] is List
+          ? (json['palabras_adultos'] as List).map(texto).toList()
+          : null,
+    );
+  }
 }
 
 class Rechazo {
@@ -129,7 +210,7 @@ class Categoria {
   final String id;
   final String nombre;
   factory Categoria.fromJson(Map<String, dynamic> json) => Categoria(
-    texto(json['category_id']),
+    texto(json['category_id']).trim(),
     texto(json['category_name']).trim(),
   );
 }
@@ -143,6 +224,7 @@ class StreamItem {
     required this.extension,
     required this.rating,
     this.agregado = 0,
+    this.isAdult = false,
   });
   final String id;
   final String nombre;
@@ -151,6 +233,7 @@ class StreamItem {
   final String extension;
   final String? rating;
   final int agregado;
+  final bool isAdult;
 
   factory StreamItem.fromJson(Map<String, dynamic> json) {
     final rawImage = texto(json['stream_icon']).trim();
@@ -163,13 +246,14 @@ class StreamItem {
       imagen: (uri?.scheme == 'http' || uri?.scheme == 'https')
           ? rawImage
           : null,
-      categoriaId: texto(json['category_id']),
+      categoriaId: texto(json['category_id']).trim(),
       extension: ext.isEmpty ? 'mp4' : ext,
       rating: rawRating.isEmpty || rawRating == '0' || rawRating == 'null'
           ? null
           : rawRating,
       agregado:
           int.tryParse(texto(json['added'] ?? json['last_modified'])) ?? 0,
+      isAdult: esAdultoXtream(json['is_adult']),
     );
   }
 
@@ -183,13 +267,14 @@ class StreamItem {
       imagen: (uri?.scheme == 'http' || uri?.scheme == 'https')
           ? rawImage
           : null,
-      categoriaId: texto(json['category_id']),
+      categoriaId: texto(json['category_id']).trim(),
       extension: '',
       rating: rawRating.isEmpty || rawRating == '0' || rawRating == 'null'
           ? null
           : rawRating,
       agregado:
           int.tryParse(texto(json['last_modified'] ?? json['added'])) ?? 0,
+      isAdult: esAdultoXtream(json['is_adult']),
     );
   }
 }

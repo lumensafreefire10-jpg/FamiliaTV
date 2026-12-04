@@ -43,7 +43,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   double? arrastreMs;
   bool intentoAlternativo = false;
   bool cerrando = false;
+  bool errorFinal = false;
   String formato = 'm3u8';
+  String? formatoPelicula;
+  late final List<String> formatosPeliculaPendientes;
   String? aviso;
   double volumen = 100;
   int ultimaPosicionGuardada = 0;
@@ -54,6 +57,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     super.initState();
     widget.app.addListener(_verificarAcceso);
     formato = widget.api.formatoEnVivo;
+    formatosPeliculaPendientes = [
+      'm3u8',
+      'ts',
+    ].where((valor) => valor != widget.item.extension).toList();
     errores = player.stream.error.listen((_) => _fallo());
     reproduccion = player.stream.playing.listen((reproduciendo) {
       if (!mounted) return;
@@ -108,7 +115,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final url = widget.episodio != null
         ? widget.api.urlEpisodio(widget.episodio!)
         : widget.esPelicula
-        ? widget.api.urlPelicula(widget.item)
+        ? widget.api.urlPelicula(widget.item, formato: formatoPelicula)
         : widget.api.urlCanal(widget.item, formato);
     await player.open(Media(url), play: true);
   }
@@ -182,7 +189,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _fallo() async {
-    if (!mounted || cerrando) return;
+    if (!mounted || cerrando || errorFinal) return;
     if (!widget.esPelicula && !intentoAlternativo) {
       intentoAlternativo = true;
       formato = formato == 'm3u8' ? 'ts' : 'm3u8';
@@ -193,6 +200,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
       } catch (_) {
         _fallo();
       }
+      return;
+    }
+    if (widget.esPelicula &&
+        widget.episodio == null &&
+        formatosPeliculaPendientes.isNotEmpty) {
+      formatoPelicula = formatosPeliculaPendientes.removeAt(0);
+      setState(() => aviso = 'Probando otro formato de reproducción…');
+      try {
+        await _abrir();
+        if (mounted) setState(() => aviso = null);
+      } catch (_) {
+        _fallo();
+      }
+      return;
+    }
+    if (widget.app.listas.length > 1) {
+      setState(() {
+        errorFinal = true;
+        aviso = null;
+      });
+      unawaited(player.stop());
       return;
     }
     cerrando = true;
@@ -207,11 +235,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _verificarAcceso() {
     if (!mounted || cerrando) return;
     if (widget.app.pantalla == Pantalla.bloqueado ||
+        widget.app.pantalla == Pantalla.cuentaEnUso ||
+        widget.app.pantalla == Pantalla.sinListas ||
         widget.app.pantalla == Pantalla.login ||
         widget.app.xtream != widget.api) {
       cerrando = true;
+      unawaited(player.stop());
       Navigator.of(context).popUntil((route) => route.isFirst);
     }
+  }
+
+  Future<void> _probarOtraLista() async {
+    if (cerrando) return;
+    cerrando = true;
+    await player.stop();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    await widget.app.probarSiguienteLista();
   }
 
   @override
@@ -392,6 +432,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           child: Padding(
                             padding: const EdgeInsets.all(12),
                             child: Text(aviso!),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (errorFinal)
+                    ColoredBox(
+                      color: Colors.black87,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 420),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'No se pudo reproducir ${widget.item.nombre}.',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(fontSize: 20),
+                              ),
+                              const SizedBox(height: 18),
+                              FilledButton(
+                                onPressed: _probarOtraLista,
+                                child: const Text('Probar con otra lista'),
+                              ),
+                              TextButton(
+                                onPressed: () => Navigator.of(context).pop(),
+                                child: const Text('Volver'),
+                              ),
+                            ],
                           ),
                         ),
                       ),

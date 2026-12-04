@@ -38,6 +38,14 @@ class CuentaScreen extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Paleta.tenue),
               ),
+              if (app.listaEnUso != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Lista en uso: ${app.etiquetaLista(app.listaEnUso!)}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Paleta.tenue),
+                ),
+              ],
               const SizedBox(height: 20),
               Card(
                 child: Padding(
