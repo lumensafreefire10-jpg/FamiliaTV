@@ -69,4 +69,39 @@ void main() {
     expect(siguiente.registros, isEmpty);
     siguiente.dispose();
   });
+
+  test(
+    'conserva el último minuto al cerrar justo después de guardar',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      const cred = XtreamCredenciales('http://lista.test', 'usuario', 'clave');
+      final historial = HistorialService();
+      await historial.abrir('persona-1', cred);
+      final escritura = historial.guardar(
+        const Progreso(
+          tipo: TipoProgreso.episodio,
+          id: 'episodio-7',
+          titulo: 'Episodio 7',
+          extension: 'mp4',
+          posicionMs: 31 * 60000,
+          duracionMs: 45 * 60000,
+          actualizadoMs: 1,
+          serieId: 'serie-2',
+          serieNombre: 'Mi serie',
+        ),
+        cred,
+      );
+      historial.cerrar();
+      await escritura;
+      historial.dispose();
+
+      final siguiente = HistorialService();
+      await siguiente.abrir('persona-1', cred);
+      expect(
+        siguiente.buscar(TipoProgreso.episodio, 'episodio-7')?.posicionMs,
+        31 * 60000,
+      );
+      siguiente.dispose();
+    },
+  );
 }

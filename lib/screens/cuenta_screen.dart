@@ -4,6 +4,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/comunes.dart';
+import 'agregar_lista_dialog.dart';
 
 class CuentaScreen extends StatelessWidget {
   const CuentaScreen({super.key});
@@ -65,6 +66,59 @@ class CuentaScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 16),
+              Card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      child: Text(
+                        'Mis listas',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    for (final lista in app.listas)
+                      ListTile(
+                        title: Text(app.etiquetaLista(lista)),
+                        subtitle: app.listasSinRespuesta.contains(lista.id)
+                            ? const Text('Sin respuesta')
+                            : null,
+                        selected: app.listaEnUsoId == lista.id,
+                        leading: Icon(
+                          app.listaEnUsoId == lista.id
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          color: app.listaEnUsoId == lista.id
+                              ? Paleta.turquesa
+                              : Paleta.tenue,
+                        ),
+                        trailing: app.esListaPersonal(lista)
+                            ? IconButton(
+                                tooltip: 'Quitar ${app.etiquetaLista(lista)}',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () =>
+                                    _quitarLista(context, app, lista),
+                              )
+                            : null,
+                        onTap: app.listaEnUsoId == lista.id
+                            ? null
+                            : () => app.elegirLista(lista.id),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                      child: OutlinedButton.icon(
+                        onPressed: () => mostrarAgregarLista(context, app),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Agregar lista personal'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 20),
               BotonWhatsapp(
                 contacto: acceso.contacto,
@@ -87,5 +141,39 @@ class CuentaScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _quitarLista(
+    BuildContext context,
+    AppState app,
+    ListaXtream lista,
+  ) async {
+    final aceptar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Quitar ${app.etiquetaLista(lista)}'),
+        content: const Text('Se quitará solo de este equipo.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Quitar'),
+          ),
+        ],
+      ),
+    );
+    if (aceptar != true || !context.mounted) return;
+    try {
+      await app.eliminarListaPersonal(lista.id);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo quitar la lista.')),
+        );
+      }
+    }
   }
 }

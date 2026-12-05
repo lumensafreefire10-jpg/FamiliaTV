@@ -2,7 +2,9 @@
 
 App Flutter para Android y Windows. Inicia sesión con el usuario familiar, valida el acceso mediante `validar_acceso` en Supabase y carga canales, películas y series desde la lista Xtream asignada. El backend y el panel web no forman parte de este proyecto.
 
-La pestaña **Inicio** muestra películas y episodios a medias. **Biblioteca** permite alternar entre películas y series, ordenar por proveedor, nombre, calificación o fecha, cambiar entre cuadrícula y lista y ajustar el tamaño de los pósteres. Las categorías se muestran con el botón **Categorías** y se pueden volver a ocultar; el botón indica la categoría seleccionada. El avance se guarda en el dispositivo para el mismo usuario y la misma lista; no se sincroniza entre equipos. Las credenciales Xtream no se guardan en el historial.
+La pestaña **Inicio** muestra películas y episodios a medias. **Biblioteca** permite alternar entre películas y series, ordenar por proveedor, nombre, calificación o fecha, cambiar entre cuadrícula y lista y ajustar el tamaño de los pósteres. Las categorías se muestran con el botón **Categorías** y se pueden volver a ocultar; el botón indica la categoría seleccionada. Solo en **Mi cuenta** se muestran y cambian las listas, como **Lista 1**, **Lista 2**, etc., sin nombre interno ni datos del proveedor. Allí el cliente también puede agregar o quitar listas Xtream personales. Esas listas se guardan cifradas por cuenta solo en este equipo; no se sincronizan. No se necesita cambiar la base de datos para usarlas así.
+
+El avance de películas y episodios se guarda en el dispositivo para el mismo usuario y la misma lista; no se sincroniza entre equipos. Al abrir de nuevo el video, el reproductor espera a que cargue y vuelve al minuto guardado. También guarda al pausar y al salir. Las credenciales Xtream no se guardan en el historial.
 
 En pantallas con barra inferior, esta se oculta al deslizar el catálogo hacia abajo y reaparece al deslizar hacia arriba. La cabecera de Biblioteca también se desplaza para dejar más espacio a los pósteres.
 
@@ -25,7 +27,7 @@ Antes de compilar, crea `config.local.json` en la raíz del proyecto con esta es
 }
 ```
 
-Las credenciales Xtream se reciben de la función `validar_acceso` y se mantienen solo en memoria. Nunca agregues una clave `service_role` a la app. El URL y la clave publicable de Supabase estarán en el binario y se pueden descubrir inspeccionándolo; revisa las políticas RLS antes de distribuirlo. El número de WhatsApp también puede aparecer en la app; usa datos comerciales para el contacto.
+Las credenciales Xtream asignadas por el administrador se reciben de la función `validar_acceso` y se mantienen solo en memoria. Las credenciales de listas personales se guardan en el almacén seguro del dispositivo. Nunca agregues una clave `service_role` a la app. El URL y la clave publicable de Supabase estarán en el binario y se pueden descubrir inspeccionándolo; revisa las políticas RLS antes de distribuirlo. El número de WhatsApp también puede aparecer en la app; usa datos comerciales para el contacto.
 
 ## Avisos de actualización
 

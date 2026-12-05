@@ -32,7 +32,8 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen>
+    with WidgetsBindingObserver {
   late final Player player = Player();
   late final VideoController video = VideoController(player);
   StreamSubscription<String>? errores;
@@ -51,10 +52,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
   double volumen = 100;
   int ultimaPosicionGuardada = 0;
   bool reanudacionPreparada = false;
+  int _apertura = 0;
+  int? _protegerHastaMs;
+  Progreso? _progresoInicial;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.app.addListener(_verificarAcceso);
     formato = widget.api.formatoEnVivo;
     formatosPeliculaPendientes = [
@@ -67,6 +72,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (reproduciendo) {
         _programarOcultar();
       } else {
+        if (widget.esPelicula && reanudacionPreparada) {
+          unawaited(_guardar(player.state.position));
+        }
         _mostrarControles();
       }
     });
@@ -89,35 +97,80 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await Plataforma.entrarReproductor();
       await WakelockPlus.enable();
       if (!mounted) return;
-      await _abrir();
       if (widget.esPelicula) {
         await widget.app.historial.listo;
-        final progreso = widget.app.historial.buscar(
+        if (!mounted || cerrando) return;
+        _progresoInicial = widget.app.historial.buscar(
           widget.episodio == null
               ? TipoProgreso.pelicula
               : TipoProgreso.episodio,
           widget.episodio?.id ?? widget.item.id,
         );
-        if (progreso != null && mounted && !cerrando) {
-          await player.seek(Duration(milliseconds: progreso.posicionMs));
-        }
-        if (mounted) {
-          setState(() => reanudacionPreparada = true);
-          _mostrarControles();
-        }
       }
+      final apertura = await _abrir();
+      await _terminarReanudacion(
+        _progresoInicial == null
+            ? null
+            : Duration(milliseconds: _progresoInicial!.posicionMs),
+        apertura,
+      );
     } catch (_) {
       _fallo();
     }
   }
 
-  Future<void> _abrir() async {
+  Future<int> _abrir() async {
+    final apertura = ++_apertura;
     final url = widget.episodio != null
         ? widget.api.urlEpisodio(widget.episodio!)
         : widget.esPelicula
         ? widget.api.urlPelicula(widget.item, formato: formatoPelicula)
         : widget.api.urlCanal(widget.item, formato);
     await player.open(Media(url), play: true);
+    return apertura;
+  }
+
+  Future<void> _terminarReanudacion(Duration? destino, int apertura) async {
+    if (!widget.esPelicula) return;
+    if (destino != null && destino >= const Duration(seconds: 10)) {
+      final restaurado = await _restaurarPosicion(destino, apertura);
+      if (!mounted || cerrando || apertura != _apertura) return;
+      _protegerHastaMs = restaurado ? null : destino.inMilliseconds;
+    } else {
+      _protegerHastaMs = null;
+    }
+    if (!mounted || cerrando || apertura != _apertura) return;
+    setState(() => reanudacionPreparada = true);
+    _mostrarControles();
+  }
+
+  Future<bool> _restaurarPosicion(Duration destino, int apertura) async {
+    // player.open termina antes de que mpv haya cargado el archivo.
+    for (var i = 0; i < 60; i++) {
+      if (!mounted || cerrando || apertura != _apertura) return false;
+      if (player.state.duration > Duration.zero ||
+          player.state.position >= const Duration(seconds: 1)) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    for (var intento = 0; intento < 2; intento++) {
+      if (!mounted || cerrando || apertura != _apertura) return false;
+      try {
+        await player.seek(destino);
+      } catch (_) {
+        // Se reintenta una vez si el archivo seguía cargando.
+      }
+      for (var i = 0; i < 25; i++) {
+        if (!mounted || cerrando || apertura != _apertura) return false;
+        final diferencia =
+            (player.state.position.inMilliseconds - destino.inMilliseconds)
+                .abs();
+        if (diferencia <= 12000) return true;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    }
+    return false;
   }
 
   Future<void> _guardar(Duration posicion) async {
@@ -126,6 +179,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         widget.app.xtream != widget.api) {
       return;
     }
+    final protegido = _protegerHastaMs;
+    if (protegido != null && posicion.inMilliseconds < protegido - 12000) {
+      return;
+    }
+    _protegerHastaMs = null;
     final episodio = widget.episodio;
     final item = widget.item;
     final duracion = player.state.duration;
@@ -150,6 +208,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _saltar(int segundos) async {
     if (!widget.esPelicula || !reanudacionPreparada) return;
+    _protegerHastaMs = null;
     _mostrarControles();
     var destino = player.state.position + Duration(seconds: segundos);
     if (destino.isNegative) destino = Duration.zero;
@@ -205,11 +264,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (widget.esPelicula &&
         widget.episodio == null &&
         formatosPeliculaPendientes.isNotEmpty) {
+      final posicionActual = player.state.position;
+      final guardado = widget.app.historial.buscar(
+        TipoProgreso.pelicula,
+        widget.item.id,
+      );
+      final destino = posicionActual >= const Duration(seconds: 10)
+          ? posicionActual
+          : Duration(
+              milliseconds:
+                  guardado?.posicionMs ?? _progresoInicial?.posicionMs ?? 0,
+            );
       formatoPelicula = formatosPeliculaPendientes.removeAt(0);
-      setState(() => aviso = 'Probando otro formato de reproducción…');
+      setState(() {
+        aviso = 'Probando otro formato de reproducción…';
+        reanudacionPreparada = false;
+      });
       try {
-        await _abrir();
-        if (mounted) setState(() => aviso = null);
+        final apertura = await _abrir();
+        await _terminarReanudacion(destino, apertura);
+        if (mounted && apertura == _apertura) setState(() => aviso = null);
       } catch (_) {
         _fallo();
       }
@@ -245,17 +319,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  Future<void> _probarOtraLista() async {
-    if (cerrando) return;
-    cerrando = true;
-    await player.stop();
-    if (!mounted) return;
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    await widget.app.probarSiguienteLista();
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed &&
+        widget.esPelicula &&
+        reanudacionPreparada) {
+      unawaited(_guardar(player.state.position));
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.app.removeListener(_verificarAcceso);
     if (widget.esPelicula) unawaited(_guardar(player.state.position));
     unawaited(errores?.cancel());
@@ -452,10 +527,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               ),
                               const SizedBox(height: 18),
                               FilledButton(
-                                onPressed: _probarOtraLista,
-                                child: const Text('Probar con otra lista'),
-                              ),
-                              TextButton(
                                 onPressed: () => Navigator.of(context).pop(),
                                 child: const Text('Volver'),
                               ),
@@ -545,6 +616,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         onChangeEnd: maximo <= 0
                             ? null
                             : (nuevo) {
+                                _protegerHastaMs = null;
                                 setState(() => arrastreMs = null);
                                 unawaited(
                                   player.seek(

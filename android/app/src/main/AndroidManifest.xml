@@ -4,6 +4,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <application
         android:label="Familia TV"
+        android:allowBackup="false"
         android:banner="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
         android:name="${applicationName}"

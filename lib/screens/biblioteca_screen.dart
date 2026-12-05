@@ -112,11 +112,6 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
                       ],
                     ),
                   ),
-                  if (app.listas.length > 1)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                      child: _selectorLista(app, ancho),
-                    ),
                   if (!widget.soloCanales)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -377,75 +372,6 @@ class _BibliotecaScreenState extends State<BibliotecaScreen> {
       if (categoria.id == contenido.seleccion) return categoria.nombre;
     }
     return 'Todos';
-  }
-
-  Widget _selectorLista(AppState app, double ancho) {
-    final actual = app.listaEnUso;
-    final etiqueta = actual == null
-        ? 'Elegir lista'
-        : app.etiquetaLista(actual);
-    final boton = Chip(
-      avatar: const Icon(Icons.satellite_alt, size: 18, color: Paleta.turquesa),
-      label: Text('$etiqueta ▾', overflow: TextOverflow.ellipsis),
-      backgroundColor: Paleta.tarjeta,
-    );
-    if (ancho < 600) {
-      return InkWell(onTap: () => _mostrarListas(app), child: boton);
-    }
-    return PopupMenuButton<int>(
-      tooltip: 'Elegir lista',
-      onSelected: app.elegirLista,
-      itemBuilder: (_) => [
-        for (var i = 0; i < app.listas.length; i++)
-          PopupMenuItem<int>(
-            value: app.listas[i].id,
-            child: Text(
-              '${app.etiquetaLista(app.listas[i])}${i == 0 ? ' (principal)' : ''}${app.listasSinRespuesta.contains(app.listas[i].id) ? ' (sin respuesta)' : ''}',
-              style: TextStyle(
-                color: app.listasSinRespuesta.contains(app.listas[i].id)
-                    ? Paleta.tenue
-                    : null,
-              ),
-            ),
-          ),
-      ],
-      child: boton,
-    );
-  }
-
-  void _mostrarListas(AppState app) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Paleta.tarjeta,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(title: Text('Elegir lista')),
-            for (var i = 0; i < app.listas.length; i++)
-              ListTile(
-                title: Text(
-                  '${app.etiquetaLista(app.listas[i])}${i == 0 ? ' (principal)' : ''}',
-                  style: TextStyle(
-                    color: app.listasSinRespuesta.contains(app.listas[i].id)
-                        ? Paleta.tenue
-                        : null,
-                  ),
-                ),
-                subtitle: app.listasSinRespuesta.contains(app.listas[i].id)
-                    ? const Text('Sin respuesta')
-                    : null,
-                selected: app.listaEnUsoId == app.listas[i].id,
-                onTap: () {
-                  final id = app.listas[i].id;
-                  Navigator.of(context).pop();
-                  app.elegirLista(id);
-                },
-              ),
-          ],
-        ),
-      ),
-    );
   }
 
   Widget _chip(AppState app, Contenido contenido, String? id, String label) =>

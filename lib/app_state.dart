@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'models.dart';
 import 'services/actualizaciones_service.dart';
 import 'services/filtro_adultos.dart';
+import 'services/listas_personales_service.dart';
 import 'services/sesion_equipo_service.dart';
 import 'services/supabase_service.dart';
 import 'services/xtream_service.dart';
@@ -66,6 +67,7 @@ class AppState extends ChangeNotifier {
     supabase.client,
   );
   final ActualizacionesService actualizaciones = ActualizacionesService();
+  final ListasPersonalesService listasPersonales = ListasPersonalesService();
   Pantalla pantalla = Pantalla.cargando;
   Contacto? contactoPublico;
   Acceso? acceso;
@@ -76,6 +78,8 @@ class AppState extends ChangeNotifier {
   int? listaElegidaId;
   int? listaEnUsoId;
   final Set<int> listasSinRespuesta = {};
+  List<ListaXtream> _listasPersonales = [];
+  String? _usuarioListasPersonales;
   String? avisoLista;
   String? avisoSesion;
   RespuestaSesionEquipo? conflictoEquipo;
@@ -93,7 +97,7 @@ class AppState extends ChangeNotifier {
     ocultar: acceso?.ocultarAdultos ?? true,
     palabras: acceso?.palabrasAdultos,
   );
-  List<ListaXtream> get listas => acceso?.listas ?? const [];
+  List<ListaXtream> get listas => [...?acceso?.listas, ..._listasPersonales];
   ListaXtream? get listaEnUso {
     for (final lista in listas) {
       if (lista.id == listaEnUsoId) return lista;
@@ -102,9 +106,11 @@ class AppState extends ChangeNotifier {
   }
 
   String etiquetaLista(ListaXtream lista) {
-    final indice = listas.indexWhere((e) => e.id == lista.id) + 1;
-    return 'Lista $indice${lista.proveedor == null ? '' : ' · ${lista.proveedor}'}';
+    final indice = listas.indexWhere((e) => e.id == lista.id);
+    return indice < 0 ? 'Lista' : 'Lista ${indice + 1}';
   }
+
+  bool esListaPersonal(ListaXtream lista) => lista.id < 0;
 
   List<Categoria> categoriasVisibles(Contenido contenido) =>
       filtro.categoriasVisibles(contenido.categorias, contenido.cache[null]);
@@ -217,6 +223,8 @@ class AppState extends ChangeNotifier {
     rechazo = null;
     listaElegidaId = null;
     listasSinRespuesta.clear();
+    _listasPersonales = [];
+    _usuarioListasPersonales = null;
     seccion = 0;
     try {
       await supabase.salir();
@@ -249,7 +257,7 @@ class AppState extends ChangeNotifier {
       reintentando = false;
       if (resultado is Acceso) {
         rechazo = null;
-        final accesoAnterior = acceso;
+        final listasAnteriores = listas;
         final listaAnterior = listaEnUsoId;
         acceso = resultado;
         if (_primerPlano) {
@@ -260,6 +268,21 @@ class AppState extends ChangeNotifier {
           return;
         }
         if (solicitud != _validacion) return;
+        final usuarioId = supabase.client.auth.currentUser?.id;
+        if (usuarioId != _usuarioListasPersonales) {
+          _listasPersonales = [];
+          _usuarioListasPersonales = usuarioId;
+        }
+        if (usuarioId != null) {
+          try {
+            _listasPersonales = await listasPersonales.cargar(usuarioId);
+          } catch (_) {
+            avisoLista =
+                'No se pudieron leer tus listas personales en este equipo.';
+          }
+          if (solicitud != _validacion) return;
+        }
+        final disponibles = listas;
         if (listaElegidaId == null) {
           try {
             final prefs = await SharedPreferences.getInstance();
@@ -267,26 +290,25 @@ class AppState extends ChangeNotifier {
           } catch (_) {}
           if (solicitud != _validacion) return;
         }
-        if (!resultado.listas.any((e) => e.id == listaElegidaId)) {
-          listaElegidaId = resultado.listas.first.id;
+        if (!disponibles.any((e) => e.id == listaElegidaId)) {
+          listaElegidaId = disponibles.first.id;
           unawaited(_guardarListaElegida());
         }
-        final vigente = resultado.listas.where((e) => e.id == listaAnterior);
+        final vigente = disponibles.where((e) => e.id == listaAnterior);
         final sigueDisponible = vigente.isNotEmpty;
         final credencialesCambiaron =
             sigueDisponible &&
             xtream?.credenciales != vigente.first.credenciales;
         if (xtream == null || !sigueDisponible || credencialesCambiaron) {
-          final indiceAnterior =
-              accesoAnterior?.listas.indexWhere((e) => e.id == listaAnterior) ??
-              -1;
+          final indiceAnterior = listasAnteriores.indexWhere(
+            (e) => e.id == listaAnterior,
+          );
           final indice = listaAnterior != null && !sigueDisponible
-              ? (indiceAnterior < 0 ? 0 : indiceAnterior) %
-                    resultado.listas.length
+              ? (indiceAnterior < 0 ? 0 : indiceAnterior) % disponibles.length
               : credencialesCambiaron
-              ? resultado.listas.indexWhere((e) => e.id == listaAnterior)
-              : resultado.listas.indexWhere((e) => e.id == listaElegidaId);
-          final id = resultado.listas[indice < 0 ? 0 : indice].id;
+              ? disponibles.indexWhere((e) => e.id == listaAnterior)
+              : disponibles.indexWhere((e) => e.id == listaElegidaId);
+          final id = disponibles[indice < 0 ? 0 : indice].id;
           await _activarLista(
             id,
             avisoCambio: listaAnterior != null && !sigueDisponible,
@@ -304,6 +326,8 @@ class AppState extends ChangeNotifier {
         _avisoPendiente = null;
         _sesionTomada = false;
         listasSinRespuesta.clear();
+        _listasPersonales = [];
+        _usuarioListasPersonales = null;
         _limpiarContenido();
         historial.cerrar();
         acceso = null;
@@ -346,6 +370,8 @@ class AppState extends ChangeNotifier {
     rechazo = null;
     listaElegidaId = null;
     listasSinRespuesta.clear();
+    _listasPersonales = [];
+    _usuarioListasPersonales = null;
     try {
       await supabase.salir();
     } catch (_) {}
@@ -633,18 +659,90 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> agregarListaPersonal(
+    String url,
+    String usuario,
+    String password,
+  ) async {
+    final usuarioId = supabase.client.auth.currentUser?.id;
+    if (usuarioId == null || acceso == null) {
+      throw const FormatException('Inicia sesión para agregar una lista.');
+    }
+    final credenciales = ListasPersonalesService.validarCredenciales(
+      url,
+      usuario,
+      password,
+    );
+    if (listas.any((e) => e.credenciales == credenciales)) {
+      throw const FormatException('Esta lista ya está disponible.');
+    }
+    final solicitud = _validacion;
+    final api = XtreamService(credenciales);
+    try {
+      await api.verificar();
+    } catch (_) {
+      throw const FormatException(
+        'No se pudo conectar con la lista. Revisa la URL, usuario y contraseña.',
+      );
+    } finally {
+      api.cerrar();
+    }
+    if (solicitud != _validacion ||
+        supabase.client.auth.currentUser?.id != usuarioId) {
+      return;
+    }
+    late final List<ListaXtream> nuevas;
+    try {
+      nuevas = await listasPersonales.agregar(usuarioId, credenciales);
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      throw const FormatException(
+        'No se pudo guardar la lista en este equipo.',
+      );
+    }
+    if (solicitud != _validacion ||
+        supabase.client.auth.currentUser?.id != usuarioId) {
+      return;
+    }
+    _listasPersonales = nuevas;
+    listaElegidaId = _listasPersonales.last.id;
+    unawaited(_guardarListaElegida());
+    await _activarLista(listaElegidaId!);
+  }
+
+  Future<void> eliminarListaPersonal(int id) async {
+    final usuarioId = supabase.client.auth.currentUser?.id;
+    if (usuarioId == null || acceso == null || id >= 0) return;
+    final solicitud = _validacion;
+    try {
+      final nuevas = await listasPersonales.eliminar(usuarioId, id);
+      if (solicitud != _validacion ||
+          supabase.client.auth.currentUser?.id != usuarioId) {
+        return;
+      }
+      _listasPersonales = nuevas;
+    } catch (_) {
+      throw const FormatException('No se pudo quitar la lista de este equipo.');
+    }
+    final enUso = listaEnUsoId == id;
+    _catalogos.remove(id)?.limpiar();
+    if (listaElegidaId == id || enUso) {
+      listaElegidaId = listas.first.id;
+      unawaited(_guardarListaElegida());
+    }
+    if (enUso) {
+      await _activarLista(listaElegidaId!);
+    } else {
+      notifyListeners();
+    }
+  }
+
   Future<void> elegirLista(int id) async {
     if (!listas.any((e) => e.id == id)) return;
     listaElegidaId = id;
     unawaited(_guardarListaElegida());
     await _activarLista(id);
-  }
-
-  Future<void> probarSiguienteLista() async {
-    if (listas.length < 2 || listaEnUsoId == null) return;
-    final indice = listas.indexWhere((e) => e.id == listaEnUsoId);
-    seccion = 1;
-    await _activarLista(listas[(indice + 1) % listas.length].id);
   }
 
   Future<void> _activarLista(

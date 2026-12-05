@@ -102,6 +102,7 @@ class HistorialService extends ChangeNotifier {
 
   Future<void> _leer(String key) async {
     try {
+      await _escrituras;
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(key);
       final data = raw == null ? null : jsonDecode(raw);
@@ -135,9 +136,10 @@ class HistorialService extends ChangeNotifier {
     Progreso progreso,
     XtreamCredenciales credenciales,
   ) async {
-    await _carga;
+    if (_prefs == null) await _carga;
     final key = _key;
-    if (key == null || _prefs == null) return;
+    final prefs = _prefs;
+    if (key == null || prefs == null) return;
     if (progreso.posicionMs < 10000) return;
     final sinImagen = _imagenSegura(progreso.imagen, credenciales);
     final valor = Progreso(
@@ -163,7 +165,7 @@ class HistorialService extends ChangeNotifier {
     final serializado = jsonEncode(registros.map((e) => e.toJson()).toList());
     _escrituras = _escrituras
         .then((_) async {
-          await _prefs?.setString(key, serializado);
+          await prefs.setString(key, serializado);
         })
         .catchError((Object _) {});
     await _escrituras;
