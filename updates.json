@@ -1,14 +1,14 @@
 {
   "android": {
-    "version": "1.2.2",
-    "build": 10,
-    "url": "https://github.com/lumensafreefire10-jpg/FamiliaTV/releases/download/v1.2.2/FamiliaTV-Android-1.2.2.apk",
-    "mensaje": "Nueva versión de Familia TV disponible"
+    "version": "1.2.4",
+    "build": 12,
+    "url": "https://github.com/lumensafreefire10-jpg/FamiliaTV/releases/download/v1.2.4/FamiliaTV-Android-1.2.4.apk",
+    "mensaje": "Actualización disponible: listas en Mi cuenta y reanudación mejorada"
   },
   "windows": {
-    "version": "1.2.2",
-    "build": 10,
-    "url": "https://github.com/lumensafreefire10-jpg/FamiliaTV/releases/download/v1.2.2/FamiliaTV-Windows-1.2.2.zip",
-    "mensaje": "Nueva versión de Familia TV disponible"
+    "version": "1.2.4",
+    "build": 12,
+    "url": "https://github.com/lumensafreefire10-jpg/FamiliaTV/releases/download/v1.2.4/FamiliaTV-Windows-1.2.4.zip",
+    "mensaje": "Actualización disponible: listas en Mi cuenta y reanudación mejorada"
   }
 }
