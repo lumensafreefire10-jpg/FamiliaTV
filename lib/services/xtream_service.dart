@@ -1,15 +1,59 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models.dart';
+import 'fuente_lista.dart';
 
-class XtreamService {
+/// Datos de `user_info` de `player_api.php`.
+class InfoCuentaXtream {
+  const InfoCuentaXtream({
+    required this.autenticado,
+    required this.estado,
+    required this.vence,
+    required this.formatos,
+  });
+  final bool autenticado;
+  final String estado;
+
+  /// Fecha ISO (aaaa-mm-dd) de `exp_date`, o null si no vence.
+  final String? vence;
+  final List<String> formatos;
+
+  bool get activa => autenticado && estado == 'Active';
+
+  factory InfoCuentaXtream.fromJson(Map info) {
+    final segundos = int.tryParse(texto(info['exp_date']).trim());
+    String? vence;
+    if (segundos != null && segundos > 0) {
+      final fecha = DateTime.fromMillisecondsSinceEpoch(segundos * 1000);
+      vence =
+          '${fecha.year.toString().padLeft(4, '0')}-'
+          '${fecha.month.toString().padLeft(2, '0')}-'
+          '${fecha.day.toString().padLeft(2, '0')}';
+    }
+    final formatos = info['allowed_output_formats'];
+    return InfoCuentaXtream(
+      autenticado: texto(info['auth']) == '1',
+      estado: texto(info['status']),
+      vence: vence,
+      formatos: formatos is List ? formatos.map(texto).toList() : const [],
+    );
+  }
+}
+
+class XtreamService implements FuenteLista {
   XtreamService(this.credenciales, {http.Client? client})
     : _client = client ?? http.Client();
+  @override
   final XtreamCredenciales credenciales;
   final http.Client _client;
+  @override
   String formatoEnVivo = 'm3u8';
   static const _userAgent = 'Mozilla/5.0 (Linux; Android) FamiliaTV/1.0';
 
+  @override
+  bool get reintentaFormatos => true;
+
+  @override
   void cerrar() => _client.close();
 
   Uri _url(List<String> segmentos, [Map<String, String>? params]) {
@@ -57,7 +101,8 @@ class XtreamService {
     return jsonDecode(utf8.decode(response.bodyBytes));
   }
 
-  Future<void> verificar() async {
+  /// Consulta `player_api.php` sin acción (plazo de 15 segundos).
+  Future<InfoCuentaXtream> consultarCuenta() async {
     final response = await _client
         .get(_apiUrl(null, null), headers: {'User-Agent': _userAgent})
         .timeout(const Duration(seconds: 15));
@@ -68,13 +113,17 @@ class XtreamService {
     if (data is! Map || data['user_info'] is! Map) {
       throw const FormatException('Respuesta Xtream inválida.');
     }
-    final info = data['user_info'] as Map;
-    if (texto(info['auth']) != '1' || texto(info['status']) != 'Active') {
+    return InfoCuentaXtream.fromJson(data['user_info'] as Map);
+  }
+
+  @override
+  Future<void> verificar() async {
+    final info = await consultarCuenta();
+    if (!info.activa) {
       throw StateError('La lista no está activa.');
     }
-    final formats = info['allowed_output_formats'];
-    if (formats is List) {
-      final values = formats.map(texto).toList();
+    final values = info.formatos;
+    if (values.isNotEmpty) {
       formatoEnVivo = values.contains('m3u8')
           ? 'm3u8'
           : values.contains('ts')
@@ -83,6 +132,7 @@ class XtreamService {
     }
   }
 
+  @override
   Future<List<Categoria>> categorias(bool peliculas) async {
     final data = await _get(
       peliculas ? 'get_vod_categories' : 'get_live_categories',
@@ -96,6 +146,7 @@ class XtreamService {
         .toList();
   }
 
+  @override
   Future<List<StreamItem>> items(bool peliculas, String? categoria) async {
     final data = await _get(
       peliculas ? 'get_vod_streams' : 'get_live_streams',
@@ -109,6 +160,7 @@ class XtreamService {
         .toList();
   }
 
+  @override
   Future<List<Categoria>> categoriasSeries() async {
     final data = await _get('get_series_categories', null);
     if (data is! List) return [];
@@ -119,6 +171,7 @@ class XtreamService {
         .toList();
   }
 
+  @override
   Future<List<StreamItem>> series(String? categoria) async {
     final data = await _get('get_series', categoria);
     if (data is! List) return [];
@@ -129,6 +182,7 @@ class XtreamService {
         .toList();
   }
 
+  @override
   Future<List<Episodio>> episodios(String serieId) async {
     final data = await _get('get_series_info', serieId, esSerieId: true);
     if (data is! Map || data['episodes'] is! Map) return [];
@@ -154,6 +208,7 @@ class XtreamService {
     return result;
   }
 
+  @override
   String urlCanal(StreamItem item, String formato) => _url([
     'live',
     credenciales.usuario,
@@ -161,6 +216,7 @@ class XtreamService {
     '${item.id}.$formato',
   ]).toString();
 
+  @override
   String urlPelicula(StreamItem item, {String? formato}) => _url([
     'movie',
     credenciales.usuario,
@@ -168,6 +224,7 @@ class XtreamService {
     '${item.id}.${formato ?? item.extension}',
   ]).toString();
 
+  @override
   String urlEpisodio(Episodio episodio) => _url([
     'series',
     credenciales.usuario,

@@ -10,6 +10,7 @@ import '../widgets/comunes.dart';
 import 'biblioteca_screen.dart';
 import 'cuenta_screen.dart';
 import 'inicio_screen.dart';
+import 'mis_listas_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -61,20 +62,29 @@ class _HomeScreenState extends State<HomeScreen> {
         ancho >= 900 ||
         (ancho >= 600 &&
             MediaQuery.navigationModeOf(context) == NavigationMode.directional);
+    final acceso = app.acceso;
+    final etiquetaCuenta = app.modoInvitado ? 'Mis listas' : 'Mi cuenta';
+    final iconoCuenta = app.modoInvitado
+        ? Icons.playlist_play_outlined
+        : Icons.person_outline;
+    final iconoCuentaElegido = app.modoInvitado
+        ? Icons.playlist_play
+        : Icons.person;
     final contenido = Column(
       children: [
+        if (app.modoInvitado) const _FranjaInvitado(),
         if (app.avisoActualizacion != null)
           _FranjaActualizacion(aviso: app.avisoActualizacion!),
-        if (app.acceso!.diasRestantes <= app.acceso!.diasAviso)
-          _FranjaVencimiento(acceso: app.acceso!, usuario: app.usuario),
+        if (acceso != null && acceso.diasRestantes <= acceso.diasAviso)
+          _FranjaVencimiento(acceso: acceso, usuario: app.usuario),
         Expanded(
           child: IndexedStack(
             index: app.seccion,
-            children: const [
-              InicioScreen(),
-              BibliotecaScreen(soloCanales: true),
-              BibliotecaScreen(),
-              CuentaScreen(),
+            children: [
+              const InicioScreen(),
+              const BibliotecaScreen(soloCanales: true),
+              const BibliotecaScreen(),
+              app.modoInvitado ? const MisListasScreen() : const CuentaScreen(),
             ],
           ),
         ),
@@ -108,26 +118,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   selectedIndex: app.seccion,
                   onDestinationSelected: app.cambiarSeccion,
                   labelType: NavigationRailLabelType.all,
-                  destinations: const [
-                    NavigationRailDestination(
+                  destinations: [
+                    const NavigationRailDestination(
                       icon: Icon(Icons.home_outlined),
                       selectedIcon: Icon(Icons.home),
                       label: Text('Inicio'),
                     ),
-                    NavigationRailDestination(
+                    const NavigationRailDestination(
                       icon: Icon(Icons.live_tv_outlined),
                       selectedIcon: Icon(Icons.live_tv),
                       label: Text('TV en vivo'),
                     ),
-                    NavigationRailDestination(
+                    const NavigationRailDestination(
                       icon: Icon(Icons.movie_outlined),
                       selectedIcon: Icon(Icons.movie),
                       label: Text('Biblioteca'),
                     ),
                     NavigationRailDestination(
-                      icon: Icon(Icons.person_outline),
-                      selectedIcon: Icon(Icons.person),
-                      label: Text('Mi cuenta'),
+                      icon: Icon(iconoCuenta),
+                      selectedIcon: Icon(iconoCuentaElegido),
+                      label: Text(etiquetaCuenta),
                     ),
                   ],
                 ),
@@ -163,8 +173,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               setState(() => mostrarBarra = true);
                               app.cambiarSeccion(indice);
                             },
-                            destinations: const [
-                              NavigationDestination(
+                            destinations: [
+                              const NavigationDestination(
                                 icon: Icon(Icons.home_outlined),
                                 selectedIcon: Icon(
                                   Icons.home,
@@ -172,7 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 label: 'Inicio',
                               ),
-                              NavigationDestination(
+                              const NavigationDestination(
                                 icon: Icon(Icons.live_tv_outlined),
                                 selectedIcon: Icon(
                                   Icons.live_tv,
@@ -180,7 +190,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 label: 'TV en vivo',
                               ),
-                              NavigationDestination(
+                              const NavigationDestination(
                                 icon: Icon(Icons.movie_outlined),
                                 selectedIcon: Icon(
                                   Icons.movie,
@@ -189,12 +199,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                 label: 'Biblioteca',
                               ),
                               NavigationDestination(
-                                icon: Icon(Icons.person_outline),
+                                icon: Icon(iconoCuenta),
                                 selectedIcon: Icon(
-                                  Icons.person,
+                                  iconoCuentaElegido,
                                   color: Paleta.turquesa,
                                 ),
-                                label: 'Mi cuenta',
+                                label: etiquetaCuenta,
                               ),
                             ],
                           ),
@@ -205,6 +215,29 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
     );
   }
+}
+
+class _FranjaInvitado extends StatelessWidget {
+  const _FranjaInvitado();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    color: Paleta.tarjeta2,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+    child: const Row(
+      children: [
+        Icon(Icons.person_outline, color: Paleta.tenue, size: 16),
+        SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Modo invitado · Usando tu propia lista',
+            style: TextStyle(color: Paleta.tenue, fontSize: 12.5),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _FranjaActualizacion extends StatelessWidget {

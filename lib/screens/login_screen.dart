@@ -103,6 +103,18 @@ class _LoginScreenState extends State<LoginScreen> {
                         : const Text('Ingresar'),
                   ),
                 ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: app.ingresando ? null : app.entrarComoInvitado,
+                  icon: const Icon(Icons.playlist_play_rounded),
+                  label: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      'Entrar como invitado (usar mi propia lista)',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
                 if (contacto != null && contacto.whatsapp.isNotEmpty) ...[
                   const SizedBox(height: 36),
                   Text(

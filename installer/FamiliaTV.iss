@@ -1,5 +1,5 @@
-#define MyAppName "Familia TV"
-#define MyAppVersion "1.2.4"
+﻿#define MyAppName "Familia TV"
+#define MyAppVersion "1.3.0"
 #define MyAppExeName "familia_tv.exe"
 
 [Setup]

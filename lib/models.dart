@@ -57,6 +57,9 @@ class XtreamCredenciales {
   int get hashCode => Object.hash(url, usuario, password);
 }
 
+/// Tipo de lista: las cuentas solo usan Xtream; el modo invitado también M3U.
+enum TipoLista { xtream, m3u }
+
 class ListaXtream {
   const ListaXtream({
     required this.id,
@@ -66,6 +69,8 @@ class ListaXtream {
     required this.url,
     required this.usuario,
     required this.password,
+    this.tipo = TipoLista.xtream,
+    this.vence,
   });
   final int id;
   final String nombre;
@@ -74,6 +79,10 @@ class ListaXtream {
   final String url;
   final String usuario;
   final String password;
+  final TipoLista tipo;
+
+  /// Fecha ISO (aaaa-mm-dd) de vencimiento informada por Xtream, si existe.
+  final String? vence;
 
   XtreamCredenciales get credenciales =>
       XtreamCredenciales(url, usuario, password);

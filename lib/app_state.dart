@@ -7,7 +7,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'models.dart';
 import 'services/actualizaciones_service.dart';
 import 'services/filtro_adultos.dart';
+import 'services/fuente_lista.dart';
+import 'services/listas_invitado_repo.dart';
 import 'services/listas_personales_service.dart';
+import 'services/m3u_parser.dart';
+import 'services/m3u_service.dart';
+import 'services/sesion_service.dart';
 import 'services/sesion_equipo_service.dart';
 import 'services/supabase_service.dart';
 import 'services/xtream_service.dart';
@@ -18,6 +23,7 @@ enum Pantalla {
   login,
   bloqueado,
   sinListas,
+  invitadoSinListas,
   cuentaEnUso,
   inicio,
   error,
@@ -68,11 +74,16 @@ class AppState extends ChangeNotifier {
   );
   final ActualizacionesService actualizaciones = ActualizacionesService();
   final ListasPersonalesService listasPersonales = ListasPersonalesService();
+  final SesionService sesion = SesionService();
+  final ListasInvitadoRepo listasInvitado = ListasInvitadoRepo();
   Pantalla pantalla = Pantalla.cargando;
   Contacto? contactoPublico;
   Acceso? acceso;
   Rechazo? rechazo;
-  XtreamService? xtream;
+  FuenteLista? xtream;
+  List<ListaXtream> _listasInvitado = [];
+  bool ocultarAdultosInvitado = true;
+  final Map<int, ResultadoM3u> _m3u = {};
   final Map<int, _Catalogos> _catalogos = {};
   final _Catalogos _vacios = _Catalogos();
   int? listaElegidaId;
@@ -93,11 +104,19 @@ class AppState extends ChangeNotifier {
   Contenido get canales => (_catalogos[listaEnUsoId] ?? _vacios).canales;
   Contenido get peliculas => (_catalogos[listaEnUsoId] ?? _vacios).peliculas;
   Contenido get series => (_catalogos[listaEnUsoId] ?? _vacios).series;
-  FiltroAdultos get filtro => FiltroAdultos(
-    ocultar: acceso?.ocultarAdultos ?? true,
-    palabras: acceso?.palabrasAdultos,
-  );
-  List<ListaXtream> get listas => [...?acceso?.listas, ..._listasPersonales];
+
+  /// Modo invitado: listas propias, sin validar_acceso, sesión de equipo,
+  /// latidos ni Realtime.
+  bool get modoInvitado => sesion.esInvitado;
+  FiltroAdultos get filtro => modoInvitado
+      ? FiltroAdultos(ocultar: ocultarAdultosInvitado)
+      : FiltroAdultos(
+          ocultar: acceso?.ocultarAdultos ?? true,
+          palabras: acceso?.palabrasAdultos,
+        );
+  List<ListaXtream> get listas => modoInvitado
+      ? _listasInvitado
+      : [...?acceso?.listas, ..._listasPersonales];
   ListaXtream? get listaEnUso {
     for (final lista in listas) {
       if (lista.id == listaEnUsoId) return lista;
@@ -106,6 +125,10 @@ class AppState extends ChangeNotifier {
   }
 
   String etiquetaLista(ListaXtream lista) {
+    // El nombre de una lista asignada es interno; el del invitado es suyo.
+    if (modoInvitado && lista.nombre.trim().isNotEmpty) {
+      return lista.nombre.trim();
+    }
     final indice = listas.indexWhere((e) => e.id == lista.id);
     return indice < 0 ? 'Lista' : 'Lista ${indice + 1}';
   }
@@ -155,9 +178,18 @@ class AppState extends ChangeNotifier {
   AppState() {
     historial.addListener(notifyListeners);
     if (supabase.tieneSesion) {
+      unawaited(sesion.usarCuenta());
       validar();
     } else {
-      _mostrarLogin();
+      unawaited(_arrancarSinSesion());
+    }
+  }
+
+  Future<void> _arrancarSinSesion() async {
+    if (await sesion.invitadoGuardado()) {
+      await entrarComoInvitado();
+    } else {
+      await _mostrarLogin();
     }
   }
 
@@ -185,6 +217,7 @@ class AppState extends ChangeNotifier {
     try {
       await supabase.ingresar(nombre, clave);
       ingresando = false;
+      await sesion.usarCuenta();
       await validar();
     } on AuthException catch (e) {
       ingresando = false;
@@ -200,6 +233,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> cerrarSesion() async {
+    if (modoInvitado) {
+      await salirDeInvitado();
+      return;
+    }
     _validacion++;
     _cambioLista++;
     _temporizadorLatido?.cancel();
@@ -231,6 +268,7 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       // La sesión local se presenta como cerrada aun sin conexión.
     }
+    await sesion.salir();
     await _mostrarLogin();
   }
 
@@ -238,6 +276,7 @@ class AppState extends ChangeNotifier {
     bool silencioso = false,
     bool alReanudar = false,
   }) async {
+    if (modoInvitado) return;
     if (!supabase.tieneSesion) {
       await _sesionExpirada();
       return;
@@ -375,6 +414,7 @@ class AppState extends ChangeNotifier {
     try {
       await supabase.salir();
     } catch (_) {}
+    await sesion.salir();
     await _mostrarLogin('Tu sesión expiró. Vuelve a ingresar.');
   }
 
@@ -387,6 +427,7 @@ class AppState extends ChangeNotifier {
 
   void alReanudar() {
     _primerPlano = true;
+    if (modoInvitado) return;
     if (acceso != null && supabase.tieneSesion) {
       sesionEquipo.escucharDesplazamientos(_alRecibirDesplazamiento);
     }
@@ -600,6 +641,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<bool> antesDeReproducir(String nombre) async {
+    if (modoInvitado) return pantalla == Pantalla.inicio;
     if (!_sesionTomada && !await _iniciarSesionSiHaceFalta(_validacion)) {
       return false;
     }
@@ -653,6 +695,12 @@ class AppState extends ChangeNotifier {
   Future<void> _guardarListaElegida() async {
     final id = listaElegidaId;
     if (id == null) return;
+    if (modoInvitado) {
+      try {
+        await listasInvitado.elegir(id);
+      } catch (_) {}
+      return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('lista_elegida_$usuario', id);
@@ -755,17 +803,21 @@ class AppState extends ChangeNotifier {
     final inicial = disponibles.indexWhere((e) => e.id == id);
     if (inicial < 0) return;
     final cambio = ++_cambioLista;
+    if (forzarRecarga) _m3u.remove(id);
     pantalla = Pantalla.cargando;
     notifyListeners();
     for (var intento = 0; intento < disponibles.length; intento++) {
       final indice = (inicial + intento) % disponibles.length;
       final lista = disponibles[indice];
-      final api = XtreamService(lista.credenciales);
+      final api = _crearFuente(lista);
       try {
         await api.verificar();
         if (cambio != _cambioLista) {
           api.cerrar();
           return;
+        }
+        if (api is M3uService && api.resultado != null) {
+          _m3u[lista.id] = api.resultado!;
         }
         listasSinRespuesta.remove(lista.id);
         final credencialesCambiaron =
@@ -780,16 +832,18 @@ class AppState extends ChangeNotifier {
         } else {
           catalogos.limpiar(borrarCache: false);
         }
-        final usuarioId = supabase.client.auth.currentUser?.id;
+        final usuarioId = modoInvitado
+            ? 'invitado'
+            : supabase.client.auth.currentUser?.id;
         if (usuarioId != null) {
           unawaited(historial.abrir(usuarioId, api.credenciales));
         }
         if (intento > 0) {
           avisoLista =
-              'Lista ${inicial + 1} no responde. Usando Lista ${indice + 1}.';
+              '${etiquetaLista(disponibles[inicial])} no responde. Usando ${etiquetaLista(lista)}.';
         } else if (avisoCambio) {
           avisoLista =
-              'La lista anterior ya no está disponible. Usando Lista ${indice + 1}.';
+              'La lista anterior ya no está disponible. Usando ${etiquetaLista(lista)}.';
         }
         pantalla = Pantalla.inicio;
         notifyListeners();
@@ -807,8 +861,303 @@ class AppState extends ChangeNotifier {
     xtream?.cerrar();
     xtream = null;
     listaEnUsoId = null;
-    pantalla = Pantalla.sinListas;
+    if (modoInvitado) {
+      // El invitado puede revisar o corregir sus listas desde Mis listas.
+      _vacios.limpiar();
+      seccion = 3;
+      avisoLista =
+          'Ninguna de tus listas responde. Revisa tu internet o los datos de la lista.';
+      pantalla = Pantalla.inicio;
+    } else {
+      pantalla = Pantalla.sinListas;
+    }
     notifyListeners();
+  }
+
+  FuenteLista _crearFuente(ListaXtream lista) => lista.tipo == TipoLista.m3u
+      ? M3uService(lista.url, previo: _m3u[lista.id])
+      : XtreamService(lista.credenciales);
+
+  // ---------------------------------------------------------------------
+  // Modo invitado. Solo lee el contacto público de Supabase; no usa
+  // validar_acceso, iniciar_reproduccion, latido, detener_reproduccion ni
+  // Realtime. Las listas viven en ListasInvitadoRepo (almacén seguro).
+  // ---------------------------------------------------------------------
+
+  Future<void> entrarComoInvitado() async {
+    final solicitud = ++_validacion;
+    _cambioLista++;
+    error = null;
+    rechazo = null;
+    acceso = null;
+    pantalla = Pantalla.cargando;
+    await sesion.usarInvitado();
+    notifyListeners();
+    unawaited(_cargarContactoInvitado());
+    var datos = const DatosInvitado(
+      listas: [],
+      elegida: null,
+      ocultarAdultos: true,
+    );
+    try {
+      datos = await listasInvitado.cargar();
+    } catch (_) {
+      avisoLista = 'No se pudieron leer tus listas guardadas en este equipo.';
+    }
+    if (solicitud != _validacion || !modoInvitado) return;
+    _listasInvitado = datos.listas;
+    ocultarAdultosInvitado = datos.ocultarAdultos;
+    listaElegidaId = datos.elegida;
+    listasSinRespuesta.clear();
+    seccion = 0;
+    if (_listasInvitado.isEmpty) {
+      listaElegidaId = null;
+      pantalla = Pantalla.invitadoSinListas;
+      notifyListeners();
+      return;
+    }
+    if (!_listasInvitado.any((e) => e.id == listaElegidaId)) {
+      listaElegidaId = _listasInvitado.first.id;
+      unawaited(_guardarListaElegida());
+    }
+    await _activarLista(listaElegidaId!);
+    if (pantalla == Pantalla.inicio) unawaited(revisarActualizacion());
+  }
+
+  Future<void> _cargarContactoInvitado() async {
+    if (contactoPublico != null) return;
+    final contacto = await supabase.contactoPublico();
+    if (modoInvitado && contacto != null) {
+      contactoPublico = contacto;
+      notifyListeners();
+    }
+  }
+
+  /// "Iniciar sesión con una cuenta": vuelve al login y conserva las listas.
+  Future<void> salirDeInvitado() async {
+    _validacion++;
+    _cambioLista++;
+    await sesion.salir();
+    _limpiarContenido();
+    historial.cerrar();
+    _listasInvitado = [];
+    listaElegidaId = null;
+    listasSinRespuesta.clear();
+    avisoActualizacion = null;
+    ultimaRevisionActualizacion = null;
+    seccion = 0;
+    await _mostrarLogin();
+  }
+
+  /// Valida y guarda una lista del invitado. Con [id] edita la existente.
+  /// Lanza [FormatException] con un mensaje para mostrar.
+  Future<ListaXtream> guardarListaInvitado({
+    int? id,
+    required TipoLista tipo,
+    required String nombre,
+    required String url,
+    String usuario = '',
+    String password = '',
+  }) async {
+    if (!modoInvitado) {
+      throw const FormatException('Entra como invitado para agregar listas.');
+    }
+    final solicitud = _validacion;
+    late ListaXtream borrador;
+    ResultadoM3u? m3u;
+    if (tipo == TipoLista.xtream) {
+      final credenciales = ListasPersonalesService.validarCredenciales(
+        url,
+        usuario,
+        password,
+      );
+      borrador = ListaXtream(
+        id: id ?? 0,
+        nombre: nombre.trim(),
+        proveedor: null,
+        estado: null,
+        url: credenciales.url,
+        usuario: credenciales.usuario,
+        password: credenciales.password,
+      );
+      _rechazarDuplicada(borrador);
+      final api = XtreamService(credenciales);
+      late InfoCuentaXtream info;
+      try {
+        info = await api.consultarCuenta();
+      } catch (_) {
+        throw const FormatException(
+          'No se pudo conectar con la lista. Revisa la URL del servidor y tu internet.',
+        );
+      } finally {
+        api.cerrar();
+      }
+      if (!info.autenticado) {
+        throw const FormatException('Datos incorrectos o lista vencida');
+      }
+      borrador = ListaXtream(
+        id: borrador.id,
+        nombre: borrador.nombre,
+        proveedor: null,
+        estado: info.estado.isEmpty ? null : info.estado,
+        url: borrador.url,
+        usuario: borrador.usuario,
+        password: borrador.password,
+        vence: info.vence,
+      );
+    } else {
+      final enlace = M3uService.validarEnlace(url);
+      borrador = ListaXtream(
+        id: id ?? 0,
+        nombre: nombre.trim(),
+        proveedor: null,
+        estado: null,
+        url: enlace,
+        usuario: '',
+        password: '',
+        tipo: TipoLista.m3u,
+      );
+      _rechazarDuplicada(borrador);
+      final api = M3uService(enlace);
+      try {
+        await api.verificar();
+        m3u = api.resultado;
+      } on FormatException {
+        throw const FormatException('El enlace no es una lista M3U válida');
+      } catch (_) {
+        throw const FormatException(
+          'No se pudo descargar la lista. Revisa el enlace y tu internet.',
+        );
+      } finally {
+        api.cerrar();
+      }
+    }
+    if (solicitud != _validacion || !modoInvitado) {
+      throw const FormatException('La lista no se guardó. Inténtalo otra vez.');
+    }
+    late final ({ListaXtream lista, List<ListaXtream> todas}) resultado;
+    try {
+      resultado = await listasInvitado.guardar(borrador);
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      throw const FormatException(
+        'No se pudo guardar la lista en este equipo.',
+      );
+    }
+    if (solicitud != _validacion || !modoInvitado) return resultado.lista;
+    final guardada = resultado.lista;
+    _listasInvitado = resultado.todas;
+    _catalogos.remove(guardada.id)?.limpiar();
+    listasSinRespuesta.remove(guardada.id);
+    if (m3u != null) {
+      _m3u[guardada.id] = m3u;
+    } else {
+      _m3u.remove(guardada.id);
+    }
+    avisoLista = _resumenGuardada(guardada);
+    final enUso = listaEnUsoId == guardada.id;
+    if (id == null || enUso || xtream == null) {
+      if (enUso) {
+        xtream?.cerrar();
+        xtream = null;
+      }
+      listaElegidaId = guardada.id;
+      unawaited(_guardarListaElegida());
+      await _activarLista(guardada.id);
+    }
+    notifyListeners();
+    return guardada;
+  }
+
+  void _rechazarDuplicada(ListaXtream lista) {
+    if (_listasInvitado.any(
+      (e) => e.id != lista.id && ListasInvitadoRepo.mismaLista(e, lista),
+    )) {
+      throw const FormatException('Esta lista ya está agregada.');
+    }
+  }
+
+  String _resumenGuardada(ListaXtream lista) {
+    if (lista.tipo == TipoLista.m3u) {
+      final total = _m3u[lista.id]?.total;
+      return total == null
+          ? 'Lista guardada.'
+          : 'Lista guardada · $total títulos encontrados.';
+    }
+    final vence = lista.vence == null
+        ? 'sin fecha de vencimiento'
+        : 'vence el ${fechaPeru(lista.vence)}';
+    return 'Lista guardada · ${estadoListaTexto(lista.estado)} · $vence.';
+  }
+
+  static String estadoListaTexto(String? estado) => switch (estado) {
+    'Active' => 'Activa',
+    'Expired' => 'Vencida',
+    'Banned' => 'Bloqueada',
+    'Disabled' => 'Desactivada',
+    final String otro when otro.isNotEmpty => otro,
+    _ => 'Sin estado',
+  };
+
+  Future<void> eliminarListaInvitado(int id) async {
+    if (!modoInvitado) return;
+    final solicitud = _validacion;
+    try {
+      final restantes = await listasInvitado.eliminar(id);
+      if (solicitud != _validacion || !modoInvitado) return;
+      _listasInvitado = restantes;
+    } catch (_) {
+      throw const FormatException('No se pudo borrar la lista de este equipo.');
+    }
+    _catalogos.remove(id)?.limpiar();
+    _m3u.remove(id);
+    listasSinRespuesta.remove(id);
+    final enUso = listaEnUsoId == id;
+    if (_listasInvitado.isEmpty) {
+      _irAgregarPrimeraLista();
+      return;
+    }
+    if (listaElegidaId == id || enUso || xtream == null) {
+      listaElegidaId = _listasInvitado.first.id;
+      unawaited(_guardarListaElegida());
+    }
+    if (enUso || xtream == null) {
+      await _activarLista(listaElegidaId!);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  Future<void> borrarListasInvitado() async {
+    if (!modoInvitado) return;
+    try {
+      await listasInvitado.borrarTodo();
+    } catch (_) {
+      throw const FormatException('No se pudieron borrar tus listas.');
+    }
+    _listasInvitado = [];
+    _irAgregarPrimeraLista();
+  }
+
+  void _irAgregarPrimeraLista() {
+    _limpiarContenido();
+    historial.cerrar();
+    listaElegidaId = null;
+    listasSinRespuesta.clear();
+    seccion = 0;
+    pantalla = Pantalla.invitadoSinListas;
+    notifyListeners();
+  }
+
+  Future<void> cambiarOcultarAdultos(bool ocultar) async {
+    if (!modoInvitado) return;
+    ocultarAdultosInvitado = ocultar;
+    _ajustarCategoriasAlFiltro();
+    notifyListeners();
+    try {
+      await listasInvitado.guardarOcultarAdultos(ocultar);
+    } catch (_) {}
   }
 
   void _ajustarCategoriasAlFiltro() {
@@ -834,6 +1183,7 @@ class AppState extends ChangeNotifier {
       catalogos.limpiar();
     }
     _catalogos.clear();
+    _m3u.clear();
     _vacios.limpiar();
     notifyListeners();
   }

@@ -9,7 +9,7 @@ import 'package:window_manager/window_manager.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../services/plataforma.dart';
-import '../services/xtream_service.dart';
+import '../services/fuente_lista.dart';
 import '../services/historial_service.dart';
 import '../theme.dart';
 
@@ -24,7 +24,7 @@ class PlayerScreen extends StatefulWidget {
   });
   final StreamItem item;
   final bool esPelicula;
-  final XtreamService api;
+  final FuenteLista api;
   final AppState app;
   final Episodio? episodio;
 
@@ -62,10 +62,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     widget.app.addListener(_verificarAcceso);
     formato = widget.api.formatoEnVivo;
-    formatosPeliculaPendientes = [
-      'm3u8',
-      'ts',
-    ].where((valor) => valor != widget.item.extension).toList();
+    // Las listas M3U se reproducen con la URL tal cual, sin otros formatos.
+    formatosPeliculaPendientes = widget.api.reintentaFormatos
+        ? [
+            'm3u8',
+            'ts',
+          ].where((valor) => valor != widget.item.extension).toList()
+        : <String>[];
     errores = player.stream.error.listen((_) => _fallo());
     reproduccion = player.stream.playing.listen((reproduciendo) {
       if (!mounted) return;
@@ -249,7 +252,9 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _fallo() async {
     if (!mounted || cerrando || errorFinal) return;
-    if (!widget.esPelicula && !intentoAlternativo) {
+    if (!widget.esPelicula &&
+        !intentoAlternativo &&
+        widget.api.reintentaFormatos) {
       intentoAlternativo = true;
       formato = formato == 'm3u8' ? 'ts' : 'm3u8';
       setState(() => aviso = 'Probando otro formato de reproducción…');

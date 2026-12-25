@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_state.dart';
 import 'config.dart';
+import 'screens/agrega_tu_lista_screen.dart';
 import 'screens/bloqueo_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
@@ -72,14 +73,18 @@ class _FamiliaTvAppState extends State<FamiliaTvApp>
     theme: tema(),
     home: Consumer<AppState>(
       builder: (context, app, _) => switch (app.pantalla) {
-        Pantalla.cargando => const Scaffold(
+        Pantalla.cargando => Scaffold(
           body: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 16),
-                Text('Verificando tu cuenta…'),
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                Text(
+                  app.modoInvitado
+                      ? 'Cargando tu lista…'
+                      : 'Verificando tu cuenta…',
+                ),
               ],
             ),
           ),
@@ -87,6 +92,7 @@ class _FamiliaTvAppState extends State<FamiliaTvApp>
         Pantalla.login => const LoginScreen(),
         Pantalla.bloqueado => const BloqueoScreen(),
         Pantalla.sinListas => const SinListasScreen(),
+        Pantalla.invitadoSinListas => const AgregaTuListaScreen(),
         Pantalla.cuentaEnUso => const CuentaEnUsoScreen(),
         Pantalla.inicio => const HomeScreen(),
         Pantalla.error => Scaffold(

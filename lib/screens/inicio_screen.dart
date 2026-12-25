@@ -25,7 +25,9 @@ class InicioScreen extends StatelessWidget {
     final series = recientes
         .where((e) => e.tipo == TipoProgreso.episodio)
         .toList();
-    final nombre = app.acceso?.nombre.trim().isNotEmpty == true
+    final nombre = app.modoInvitado
+        ? 'invitado'
+        : app.acceso?.nombre.trim().isNotEmpty == true
         ? app.acceso!.nombre
         : app.usuario;
     return ListView(

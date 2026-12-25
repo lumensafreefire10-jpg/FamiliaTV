@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../models.dart';
-import '../services/xtream_service.dart';
+import '../services/fuente_lista.dart';
 import '../services/historial_service.dart';
 import '../theme.dart';
 import '../widgets/comunes.dart';
@@ -16,7 +16,7 @@ class SerieScreen extends StatefulWidget {
     required this.app,
   });
   final StreamItem serie;
-  final XtreamService api;
+  final FuenteLista api;
   final AppState app;
   @override
   State<SerieScreen> createState() => _SerieScreenState();

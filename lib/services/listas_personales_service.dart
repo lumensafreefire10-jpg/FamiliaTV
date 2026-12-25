@@ -19,9 +19,13 @@ class _AlmacenSeguro implements AlmacenListasPersonales {
       _storage.write(key: clave, value: valor);
 }
 
+/// Almacén cifrado del equipo (`flutter_secure_storage`), compartido por las
+/// listas personales de cuentas y las del modo invitado.
+const AlmacenListasPersonales almacenSeguroListas = _AlmacenSeguro();
+
 class ListasPersonalesService {
   ListasPersonalesService({AlmacenListasPersonales? almacen})
-    : _almacen = almacen ?? const _AlmacenSeguro();
+    : _almacen = almacen ?? almacenSeguroListas;
 
   final AlmacenListasPersonales _almacen;
 
